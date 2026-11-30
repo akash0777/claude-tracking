@@ -44,7 +44,8 @@ function getPool() {
   globalForCodePulse.codePulsePool ??= createPool({
     uri: url.toString(),
     ssl: sslMode && !["0", "false", "disable", "disabled"].includes(sslMode.toLowerCase())
-      ? {}
+      // Hosts like Aiven sign with a private CA; trust it explicitly instead of disabling verification.
+      ? { ca: process.env.DATABASE_CA_CERT || undefined }
       : undefined,
     connectionLimit: process.env.NODE_ENV === "production" ? 2 : 10,
     connectTimeout: 5_000,

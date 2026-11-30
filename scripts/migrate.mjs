@@ -35,7 +35,7 @@ const migrations = await Promise.all(migrationFiles.map(async (name) => ({
 const pool = mysql.createPool({
   uri: databaseUrl.toString(),
   ssl: sslMode && !["0", "false", "disable", "disabled"].includes(sslMode.toLowerCase())
-    ? {}
+    ? { ca: process.env.DATABASE_CA_CERT || undefined }
     : undefined,
   connectionLimit: 1,
   connectTimeout: 5_000,
