@@ -1,0 +1,18 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(rtk read *)",
+      "mcp__plugin_claude-mem_mcp-search__save_memory",
+      "Bash(node /tmp/claude-1000/-opt-lampp-htdocs-claude-tracking-main/5e1f795b-81fb-4d3d-8e31-02ea65149582/scratchpad/q.mjs)",
+      "Bash(npm test *)",
+      "Bash(grep -i \"^tsc$\")",
+      "Bash(node q2.mjs)",
+      "Bash(sed -n 1,80p migrations/001*.sql | grep -v \"^$\" | head -70; rtk read app/layout.tsx; sed -n 255,300p app/page.tsx; rtk read tests/report-filters.test.ts | head -15; rtk ls tests)",
+      "Bash(node /tmp/claude-1000/-opt-lampp-htdocs-claude-tracking-main/5e1f795b-81fb-4d3d-8e31-02ea65149582/scratchpad/live.mjs)"
+    ],
+    "additionalDirectories": [
+      "/opt/lampp/htdocs/claude-tracking-main",
+      "/opt/lampp/htdocs/claude-tracking-main/migrations"
+    ]
+  }
+}

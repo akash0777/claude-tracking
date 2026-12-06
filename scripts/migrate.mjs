@@ -46,7 +46,12 @@ const pool = mysql.createPool({
 try {
   for (const migration of migrations) {
     for (const statement of migration.sql.split(";").map((item) => item.trim()).filter(Boolean)) {
-      await pool.query(statement);
+      try {
+        await pool.query(statement);
+      } catch (error) {
+        // 1060 duplicate column, 1061 duplicate key: statement already applied on a previous run.
+        if (error?.errno !== 1060 && error?.errno !== 1061) throw error;
+      }
     }
   }
 } finally {

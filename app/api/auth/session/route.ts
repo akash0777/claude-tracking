@@ -9,6 +9,5 @@ export async function GET() {
   return NextResponse.json({
     configured,
     authenticated: configured && (await isAdminAuthenticated()),
-    adminEmail: configured ? process.env.ADMIN_EMAIL : null,
   });
 }

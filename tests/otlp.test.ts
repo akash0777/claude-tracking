@@ -105,3 +105,33 @@ test("ignores malformed and negative token measurements", () => {
   );
   assert.deepEqual(rows, []);
 });
+
+test("captures prompt.id and per-request tokens and cost from api_request events", () => {
+  const attr = (key: string, value: string | number) => ({
+    key,
+    value: typeof value === "number" ? { intValue: String(value) } : { stringValue: value },
+  });
+  const payload = {
+    resourceLogs: [{
+      scopeLogs: [{
+        logRecords: [{
+          timeUnixNano: "1760000005000000000",
+          attributes: [
+            attr("event.name", "api_request"), attr("session.id", "s1"), attr("prompt.id", "p1"),
+            attr("model", "claude-opus-5-5"), attr("input_tokens", 10), attr("output_tokens", 20),
+            attr("cache_read_tokens", 30), attr("cache_creation_tokens", 40), attr("cost_usd", "0.5"),
+          ],
+        }, {
+          timeUnixNano: "1760000006000000000",
+          attributes: [attr("event.name", "user_prompt"), attr("session.id", "s1"), attr("prompt.id", "p1"), attr("prompt", "hi")],
+        }],
+      }],
+    }],
+  };
+  const [request, prompt] = parseLogs(payload, "device-1", { includePromptText: true });
+  assert.deepEqual(request.request, {
+    prompt_id: "p1", input_tokens: 10, output_tokens: 20,
+    cache_read_tokens: 30, cache_creation_tokens: 40, cost_usd: 0.5,
+  });
+  assert.equal(prompt.prompt_id, "p1");
+});

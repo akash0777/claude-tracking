@@ -14,7 +14,7 @@ Claude Tracking receives Claude Code's native OpenTelemetry metrics and events, 
 - Filter-matched streaming CSV exports with prompt counts, tokens, cache usage, costs, active time, commits, pull requests, models, and projects; prompt text has a separate filtered export
 - Device last-seen time and daily/weekly/monthly-style date-range summaries
 
-Prompt text is sensitive: it is visible to workspace admins and retained for 30 days. The generated developer settings enable prompt logging. Tell developers before enabling it and ask them not to include credentials or other secrets in prompts. Claude Tracking does **not** store assistant response text, source code, tool inputs/outputs, transcripts, account UUIDs, host IDs, or full repository URLs. The ingestion API stores only prompt text from `user_prompt` events and discards other unrecognized OpenTelemetry attributes.
+Prompt text is sensitive: it is visible to workspace admins and retained for 30 days. The generated developer settings enable prompt logging. Tell developers before enabling it and ask them not to include credentials or other secrets in prompts. The install hook also posts the first 1000 characters of each Claude reply (30-day retention) for the Daily tab. Claude Tracking does **not** store full responses, source code, tool inputs/outputs, transcripts, account UUIDs, host IDs, or full repository URLs. The OTLP API stores only prompt text from `user_prompt` events, per-request token/cost numbers from `api_request` events, and discards other unrecognized attributes.
 
 ## Important shared-seat limitation
 
@@ -60,6 +60,8 @@ openssl rand -base64 48
 The migrations are idempotent and can be run again safely. Back up the database and restrict database credentials to this application.
 
 ## Enroll Claude Code
+
+**Easiest:** after creating a device, the dashboard shows a one-line install command (needs Node.js on the user's PC). It merges the settings, installs the reply-preview Stop hook, and backs up `settings.json`. Open the dashboard through the LAN IP/hostname users can reach, not `localhost`, because the endpoint in the command comes from the browser URL. The **Daily** tab then shows each user's day with no further action.
 
 1. In **Users**, create a user and their first unique device enrollment. Use **Devices** to add profiles or revoke device keys, and **Reports** for detailed filtered usage and CSV exports.
 2. On that developer's computer, merge the generated `env` object into the user-level Claude Code settings file:

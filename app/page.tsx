@@ -5,11 +5,14 @@ import {
   Activity,
   Bot,
   BriefcaseBusiness,
+  CalendarDays,
   Check,
   CircleAlert,
   Clipboard,
+  Clock,
   Download,
   FileBarChart,
+  Gauge,
   GitPullRequest,
   Laptop,
   LogOut,
@@ -30,6 +33,10 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import Link from "next/link";
+import DateRangePicker from "./date-range-picker";
+import LimitsReport from "./limits";
+import SessionsReport from "./sessions";
 import "./dashboard.css";
 
 type Summary = {
@@ -160,7 +167,6 @@ type Enrollment = {
 type AuthStatus = {
   configured: boolean;
   authenticated: boolean;
-  adminEmail: string | null;
 };
 
 const numberFormat = new Intl.NumberFormat("en-US");
@@ -349,7 +355,7 @@ function Dashboard({ onLogout }: { onLogout: () => Promise<void> }) {
   const [projectFilter, setProjectFilter] = useState("");
   const [sessionFilter, setSessionFilter] = useState("");
   const [sessionInput, setSessionInput] = useState("");
-  const [view, setView] = useState<"overview" | "developers" | "devices" | "reports">("overview");
+  const [view, setView] = useState<"overview" | "daily" | "limits" | "sessions" | "developers" | "devices" | "reports">("overview");
   const theme = useSyncExternalStore(subscribeToTheme, getThemeSnapshot, getServerThemeSnapshot);
   const [data, setData] = useState<DashboardPayload | null>(null);
   const [adminDevelopers, setAdminDevelopers] = useState<AdminDeveloper[]>([]);
@@ -370,6 +376,15 @@ function Dashboard({ onLogout }: { onLogout: () => Promise<void> }) {
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
+
+  useEffect(() => {
+    const requestedView = new URLSearchParams(window.location.search).get("view");
+    if (requestedView === "daily" || requestedView === "limits" || requestedView === "sessions" || requestedView === "developers" || requestedView === "devices" || requestedView === "reports") {
+      // Apply the incoming dashboard tab once; navigation after mount stays local.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setView(requestedView);
+    }
+  }, []);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setSessionFilter(sessionInput.trim()), 350);
@@ -449,6 +464,9 @@ function Dashboard({ onLogout }: { onLogout: () => Promise<void> }) {
         <div className="nav-group">
           <div className="nav-label">WORKSPACE</div>
           <button className={`nav-item ${view === "overview" ? "active" : ""}`} onClick={() => setView("overview")}><Activity size={17} /><span>Overview</span></button>
+          <button className={`nav-item ${view === "daily" ? "active" : ""}`} onClick={() => setView("daily")}><CalendarDays size={17} /><span>Daily</span></button>
+          <button className={`nav-item ${view === "limits" ? "active" : ""}`} onClick={() => setView("limits")}><Gauge size={17} /><span>Limits</span></button>
+          <button className={`nav-item ${view === "sessions" ? "active" : ""}`} onClick={() => setView("sessions")}><Clock size={17} /><span>Sessions</span></button>
           <button className={`nav-item ${view === "developers" ? "active" : ""}`} onClick={() => setView("developers")}><Users size={17} /><span>Users</span></button>
           <button className={`nav-item ${view === "devices" ? "active" : ""}`} onClick={() => setView("devices")}><Laptop size={17} /><span>Devices</span></button>
           <button className={`nav-item ${view === "reports" ? "active" : ""}`} onClick={() => setView("reports")}><FileBarChart size={17} /><span>Reports</span></button>
@@ -461,7 +479,7 @@ function Dashboard({ onLogout }: { onLogout: () => Promise<void> }) {
       </aside>
 
       <main className="main">
-        <header className="topbar"><div className="breadcrumbs"><span>Workspace</span><span className="slash">/</span><b>{view === "overview" ? "Overview" : view === "developers" ? "Users" : view === "devices" ? "Devices" : "Reports"}</b></div><div className="top-actions"><span className={`connection-indicator ${data?.summary.activeToday ? "connected" : "waiting"}`}><i />{data?.summary.activeToday ? "Telemetry received today" : "Waiting for telemetry"}</span><button className="icon-button" onClick={() => saveTheme(theme === "dark" ? "light" : "dark")} title={`Switch to ${theme === "dark" ? "light" : "dark"} mode`} aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} mode`} aria-pressed={theme === "light"}>{theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}</button><button className="icon-button" onClick={() => void load()} disabled={loading} title="Refresh data" aria-label="Refresh data"><RefreshCw size={15} /></button></div></header>
+        <header className="topbar"><div className="breadcrumbs"><span>Workspace</span><span className="slash">/</span><b>{view === "overview" ? "Overview" : view === "daily" ? "Daily" : view === "limits" ? "Limits" : view === "sessions" ? "Sessions" : view === "developers" ? "Users" : view === "devices" ? "Devices" : "Reports"}</b></div><div className="top-actions"><span className={`connection-indicator ${data?.summary.activeToday ? "connected" : "waiting"}`}><i />{data?.summary.activeToday ? "Telemetry received today" : "Waiting for telemetry"}</span><button className="icon-button" onClick={() => saveTheme(theme === "dark" ? "light" : "dark")} title={`Switch to ${theme === "dark" ? "light" : "dark"} mode`} aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} mode`} aria-pressed={theme === "light"}>{theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}</button><button className="icon-button" onClick={() => void load()} disabled={loading} title="Refresh data" aria-label="Refresh data"><RefreshCw size={15} /></button></div></header>
         <div className="content">
           {error && <Notice title="Could not load live data" message={error} />}
           {view === "overview" ? (
@@ -471,6 +489,12 @@ function Dashboard({ onLogout }: { onLogout: () => Promise<void> }) {
               loading={loading}
               onOpenReports={() => setView("reports")}
             />
+          ) : view === "daily" ? (
+            <DailyReport />
+          ) : view === "limits" ? (
+            <LimitsReport />
+          ) : view === "sessions" ? (
+            <SessionsReport />
           ) : view === "reports" ? (
             <UsageReports
               data={data}
@@ -656,8 +680,13 @@ function UsageReports({
         <div><div className="eyebrow"><span className="pulse-dot" /> ANALYTICS & EXPORTS</div><h1>Usage reports</h1><p>Detailed user, daily, model, and prompt activity for the selected filters.</p></div>
         <div className="heading-actions report-filters">
           <select aria-label="Quick reporting range" value={rangePreset} onChange={(event) => onPresetChange(event.target.value)}><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="custom">Custom range</option></select>
-          <label>From<input aria-label="Start date" type="date" value={dateFilter.from} max={dateFilter.to} onChange={(event) => onDateChange("from", event.target.value)} /></label>
-          <label>To<input aria-label="End date" type="date" value={dateFilter.to} min={dateFilter.from} onChange={(event) => onDateChange("to", event.target.value)} /></label>
+          <DateRangePicker
+            className="compact-date-range"
+            from={dateFilter.from}
+            to={dateFilter.to}
+            maxDate={new Date().toISOString().slice(0, 10)}
+            onChange={(field, value) => onDateChange(field, value)}
+          />
           <select aria-label="Filter by developer" value={developerFilter} onChange={(event) => onDeveloperChange(event.target.value)}><option value="">All developers</option>{developers.map((developer) => <option key={developer.id} value={developer.id}>{developer.name}</option>)}</select>
           <select aria-label="Filter by model" value={modelFilter} onChange={(event) => onModelChange(event.target.value)}><option value="">All models</option>{(data?.modelOptions ?? []).map((model) => <option key={model} value={model}>{model}</option>)}</select>
           <select aria-label="Filter by project" value={projectFilter} onChange={(event) => onProjectChange(event.target.value)}><option value="">All projects</option>{(data?.projectOptions ?? []).map((project) => <option key={project} value={project}>{project}</option>)}</select>
@@ -825,7 +854,7 @@ function PromptReport({
         <div className="prompt-report-actions"><span className="table-caption">{numberFormat.format(currentPage?.prompts.length ?? 0)} loaded</span><button className="secondary-button" onClick={exportPrompts} disabled={!currentPage?.prompts.length}><Download size={14} /> Export prompts CSV</button></div>
       </div>
       <div className="prompt-search"><input type="search" aria-label="Search prompt text" placeholder="Search prompt text…" value={searchInput} onChange={(event) => setSearchInput(event.target.value)} /><small>Search uses all entered terms. Prompt filters also apply to this list and its CSV export.</small></div>
-      <p className="prompt-privacy-note">Prompt text may contain sensitive information and is visible to workspace admins. Assistant responses, tool contents, and code are not collected.</p>
+      <p className="prompt-privacy-note">Prompt text may contain sensitive information and is visible to workspace admins. Short reply previews come from the install hook; tool contents and code are not collected.</p>
       {error && <Notice title="Prompt report unavailable" message={error} />}
       <div className="prompt-list">
         {(currentPage?.prompts ?? []).map((prompt) => <article className="prompt-record" key={prompt.event_key}>
@@ -842,6 +871,131 @@ function PromptReport({
       </div>
       {currentPage?.hasMore && <div className="prompt-load-more"><button className="secondary-button" onClick={() => void loadMore()} disabled={loadingMore}>{loadingMore ? "Loading…" : "Load more prompts"}</button></div>}
     </section>
+  );
+}
+
+type DailyDeveloper = { id: string; name: string; email: string | null; status: "good" | "attention" | "setup"; setup: string[]; tracked: number | null; vagueShare: number | null; callsPerPrompt: number | null; costPerPrompt: number | null; activeMinutes: number; linesChanged: number; commits: number; prompts: number; sessions: number; tokens: number; cost: number; cacheHit: number | null; flags: string[] };
+type DailyPayload = {
+  from: string;
+  developers: DailyDeveloper[];
+  prompts: { eventKey: string; developerId: string; sessionId: string | null; model: string | null; occurredAt: string; prompt: string; response: string | null; cost: number; requests: number; tokens: number }[];
+  promptLimit: number;
+};
+
+const STATUS_LABEL = { good: "Using well", attention: "Needs tuning", setup: "Setup problem" } as const;
+const pct = (value: number | null) => (value === null ? "n/a" : `${Math.round(value * 100)}%`);
+
+function yesterday() {
+  const date = new Date();
+  date.setUTCDate(date.getUTCDate() - 1);
+  return date.toISOString().slice(0, 10);
+}
+
+function DailyReport() {
+  const [from, setFrom] = useState(yesterday);
+  const [to, setTo] = useState(yesterday);
+  const [userId, setUserId] = useState("");
+  const [result, setResult] = useState<{ key: string; payload?: DailyPayload; error?: string } | null>(null);
+  const key = `${from}|${to}`;
+
+  useEffect(() => {
+    let active = true;
+    fetch(`/api/dashboard/daily?from=${from}&to=${to}`, { cache: "no-store" })
+      .then((response) => responseJson<DailyPayload>(response))
+      .then((payload) => { if (active) setResult({ key, payload }); })
+      .catch((reason: unknown) => {
+        if (active) setResult({ key, error: reason instanceof Error ? reason.message : "Could not load the daily report." });
+      });
+    return () => { active = false; };
+  }, [from, to, key]);
+
+  const current = result?.key === key ? result : null;
+  const payload = current?.payload;
+  const today = new Date().toISOString().slice(0, 10);
+  const visible = payload?.developers.filter((user) => !userId || user.id === userId) ?? [];
+  const setDay = (value: string, edit: "from" | "to") => {
+    if (!value) return;
+    if (edit === "from") { setFrom(value); if (value > to) setTo(value); } else { setTo(value); if (value < from) setFrom(value); }
+  };
+
+  return (
+    <>
+      <div className="page-heading daily-page-heading"><div><div className="eyebrow"><span className="pulse-dot" /> DAILY DIGEST</div><h1>What each user did</h1><p>Per-user activity (UTC days): who uses Claude well, who needs help, and how complete the tracking data is.</p></div></div>
+      <div className="daily-filter-toolbar">
+        <label className="member-filter-field"><span>Team member</span><span className="member-filter-control"><Users size={15} aria-hidden="true" /><select aria-label="User" value={userId} onChange={(event) => setUserId(event.target.value)}>
+            <option value="">All users</option>
+            {payload?.developers.map((user) => <option key={user.id} value={user.id}>{user.name}</option>)}
+        </select></span></label>
+        <DateRangePicker
+          from={from}
+          to={to}
+          maxDate={today}
+          onChange={(field, value) => setDay(value, field)}
+        />
+      </div>
+      {current?.error && <Notice title="Daily report unavailable" message={current.error} />}
+      {!payload && !current?.error && <EmptyState loading message="" />}
+      {payload && !payload.developers.length && <EmptyState loading={false} message="No activity recorded for this period." />}
+      {payload && payload.developers.length > 0 && <section className="panel daily-usage-panel">
+        <div className="panel-heading"><div><h2>Usage quality and data accuracy</h2><p>Tracked = prompts linked to API calls (higher is more accurate). Select a user name to open their full report.</p></div></div>
+        <div className="table-scroll"><table>
+          <thead><tr><th>User</th><th>Status</th><th>Prompts</th><th>Tracked</th><th>Calls/prompt</th><th>Cost/prompt</th><th>Cache hit</th><th>Short prompts</th><th>Active</th><th>Lines</th><th>Commits</th><th>Cost</th></tr></thead>
+          <tbody>{payload.developers.map((user) => <tr key={user.id}>
+            <td><Link className="text-button daily-user-link" href={`/users/${user.id}`} aria-label={`View ${user.name} report`}>{user.name}</Link></td>
+            <td><span title={[...user.setup, ...user.flags].join(" ")}>{STATUS_LABEL[user.status]}</span></td>
+            <td>{numberFormat.format(user.prompts)}</td><td>{pct(user.tracked)}</td>
+            <td>{user.callsPerPrompt === null ? "n/a" : user.callsPerPrompt.toFixed(1)}</td>
+            <td>{user.costPerPrompt === null ? "n/a" : moneyFormat.format(user.costPerPrompt)}</td>
+            <td>{pct(user.cacheHit)}</td><td>{pct(user.vagueShare)}</td>
+            <td>{user.activeMinutes}m</td><td>{numberFormat.format(user.linesChanged)}</td><td>{numberFormat.format(user.commits)}</td>
+            <td>{moneyFormat.format(user.cost)}</td>
+          </tr>)}</tbody>
+        </table></div>
+      </section>}
+      {visible.map((user) => {
+        const prompts = (payload?.prompts ?? []).filter((item) => item.developerId === user.id);
+        const alerts = [
+          ...user.setup.map((note) => `Setup: ${note}`),
+          ...user.flags,
+        ];
+        return (
+          <section className="panel daily-user-card" key={user.id}>
+            <header className="daily-user-card-header">
+              <div className="daily-user-identity">
+                <div className="avatar large">{user.name.slice(0, 2).toUpperCase()}</div>
+                <div><h2>{user.name}</h2><p>{user.email ?? "No email"}</p></div>
+              </div>
+              <span className={`daily-status ${user.status}`}>{STATUS_LABEL[user.status]}</span>
+            </header>
+            <div className="daily-user-metrics">
+              <div><span>Prompts</span><strong>{numberFormat.format(user.prompts)}</strong></div>
+              <div><span>Sessions</span><strong>{numberFormat.format(user.sessions)}</strong></div>
+              <div><span>Tokens</span><strong>{compact(user.tokens)}</strong></div>
+              <div><span>API-equivalent cost</span><strong>{moneyFormat.format(user.cost)}</strong></div>
+              <div><span>Active time</span><strong>{user.activeMinutes}m</strong></div>
+              <div><span>Cache hit</span><strong>{pct(user.cacheHit)}</strong></div>
+            </div>
+            {alerts.length > 0 && <div className="daily-user-alerts" aria-label="Usage and setup notes">
+              {alerts.map((note) => <div className="daily-user-alert" key={note}><CircleAlert size={15} /><span>{note}</span></div>)}
+            </div>}
+            <div className="daily-prompts-heading"><h3>Recent prompts</h3><span>{prompts.length} shown</span></div>
+            <div className="daily-prompt-list">
+              {prompts.map((item) => <article className="daily-prompt-card" key={item.eventKey}>
+                <div className="daily-prompt-meta">
+                  <time dateTime={item.occurredAt}>{new Date(item.occurredAt).toLocaleString()}</time>
+                  <span className="daily-prompt-model">{item.model ?? (item.requests ? "Model not reported" : "No API data linked")}</span>
+                  <span>{item.requests} calls · {compact(item.tokens)} tokens · {moneyFormat.format(item.cost)}</span>
+                </div>
+                <div className="daily-prompt-text"><span>Prompt</span><p>{item.prompt}</p></div>
+                {item.response && <div className="daily-response-text"><span>Reply preview</span><p>{item.response}</p></div>}
+              </article>)}
+              {!prompts.length && <div className="empty-state">No prompts recorded for this user in the selected range.</div>}
+            </div>
+          </section>
+        );
+      })}
+      {payload && payload.prompts.length >= payload.promptLimit && <p className="table-caption">Showing the latest {payload.promptLimit} prompts for this period. Use Reports for the full list.</p>}
+    </>
   );
 }
 
@@ -981,7 +1135,7 @@ function TeamManagement({
                 <label>First device / Claude profile<input required maxLength={120} value={deviceName} onChange={(event) => setDeviceName(event.target.value)} placeholder="e.g. Alex's MacBook" /></label>
                 <button className="primary-button wide" disabled={creating}>{creating ? "Creating…" : "Create user"}</button>
               </form>
-              <div className="privacy-callout"><ShieldCheck size={16} /><span>User prompt text is included in admin reports and retained for 30 days. Assistant responses, code and tool contents are not collected; notify developers before enabling this configuration.</span></div>
+              <div className="privacy-callout"><ShieldCheck size={16} /><span>User prompt text is included in admin reports and retained for 30 days. Short reply previews (first 1000 characters, 30 days) are collected by the install hook; code and tool contents are not. Notify developers before enabling this configuration.</span></div>
             </section>
 
             <section className="panel enrollment-panel">
@@ -1014,6 +1168,9 @@ function TeamManagement({
       {enrollment && <section className="panel setup-instructions">
         <div className="panel-heading"><div><h2>Configure {enrollment.developer.name} · {enrollment.device.name}</h2><p>Copy this block into the user-level Claude Code settings file, preserving any existing settings.</p></div><button className="secondary-button" onClick={() => void copy(settings)}>{copied ? <Check size={14} /> : <Clipboard size={14} />}{copied ? "Copied" : "Copy settings"}</button></div>
         <ol><li>On each developer’s OS account, open <code>~/.claude/settings.json</code> (Windows: <code>%USERPROFILE%\.claude\settings.json</code>).</li><li>Merge the <code>env</code> block below with the existing JSON. This enables user prompt text reporting; notify the developer and never share one device key across different developers.</li><li>Restart Claude Code, run one session, then check the Overview after a minute.</li></ol>
+        <p>Easiest: run this once in the user&apos;s terminal (needs Node.js). It writes the settings and the response hook, then restart Claude Code.</p>
+        <pre className="settings-code">{`macOS/Linux:\ncurl -fsSL ${window.location.origin}/api/install | CT_TOKEN=${enrollment.token} node\n\nWindows PowerShell:\n$env:CT_TOKEN="${enrollment.token}"; curl.exe -fsSL ${window.location.origin}/api/install | node`}</pre>
+        <p>Or merge the env block manually (usage and prompts only, no reply previews):</p>
         <pre className="settings-code">{settings}</pre>
         <p className="security-note"><CircleAlert size={14} /> This device key is shown once. Treat it as a secret; revoke the device if exposed. Enabling repository metadata requires Claude Code 2.1.269 or newer.</p>
       </section>}

@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
+import { publicOrigin } from "./http";
 
 export const SESSION_COOKIE = "codepulse_admin";
 const SESSION_TTL_SECONDS = 60 * 60 * 8;
@@ -76,7 +77,7 @@ export function originIsSame(request: Request) {
   if (!origin) return true;
 
   try {
-    return new URL(origin).origin === new URL(request.url).origin;
+    return new URL(origin).origin === publicOrigin(request);
   } catch {
     return false;
   }

@@ -47,6 +47,20 @@ export async function GET(request: Request) {
        LIMIT 10000`,
       [PROMPT_RETENTION_DAYS],
     );
+    const responseResult = await execute(
+      `DELETE FROM response_events
+       WHERE created_at < UTC_TIMESTAMP(3) - INTERVAL $1 DAY
+       ORDER BY created_at
+       LIMIT 10000`,
+      [PROMPT_RETENTION_DAYS],
+    );
+    await execute(
+      `DELETE FROM request_events
+       WHERE occurred_at < UTC_TIMESTAMP(3) - INTERVAL $1 DAY
+       ORDER BY occurred_at
+       LIMIT 10000`,
+      [retentionDays],
+    );
     await execute(
       "DELETE FROM admin_login_limits WHERE updated_at < UTC_TIMESTAMP(3) - INTERVAL 2 DAY",
     );
@@ -54,6 +68,7 @@ export async function GET(request: Request) {
       deleted: result.affectedRows,
       retentionDays,
       deletedPrompts: promptResult.affectedRows,
+      deletedResponses: responseResult.affectedRows,
       promptRetentionDays: PROMPT_RETENTION_DAYS,
     });
   } catch (error) {

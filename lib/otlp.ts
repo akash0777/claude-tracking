@@ -16,10 +16,22 @@ type UsageRow = {
   value: number;
   occurred_at: string;
   prompt_text?: string;
+  prompt_id?: string | null;
+  request?: RequestDetail;
+};
+
+type RequestDetail = {
+  prompt_id: string | null;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_creation_tokens: number;
+  cost_usd: number;
 };
 
 type PromptEventRow = {
   event_key: string;
+  prompt_id: string | null;
   session_id: string | null;
   model: string | null;
   project: string | null;
@@ -281,10 +293,27 @@ export function parseLogs(
             occurredAt,
           ],
         );
+        const promptId = safeText(attributes["prompt.id"], 100);
         const capturedPrompt = options.includePromptText && name === "user_prompt"
           ? promptText(attributes.prompt)
           : null;
-        rows.push(capturedPrompt ? { ...row, prompt_text: capturedPrompt } : row);
+        if (capturedPrompt) {
+          rows.push({ ...row, prompt_text: capturedPrompt, prompt_id: promptId });
+        } else if (name === "api_request") {
+          rows.push({
+            ...row,
+            request: {
+              prompt_id: promptId,
+              input_tokens: numericValue(attributes.input_tokens) ?? 0,
+              output_tokens: numericValue(attributes.output_tokens) ?? 0,
+              cache_read_tokens: numericValue(attributes.cache_read_tokens) ?? 0,
+              cache_creation_tokens: numericValue(attributes.cache_creation_tokens) ?? 0,
+              cost_usd: numericValue(attributes.cost_usd) ?? 0,
+            },
+          });
+        } else {
+          rows.push(row);
+        }
         if (rows.length > MAX_RECORDS) return rows;
       }
     }
@@ -324,18 +353,7 @@ async function readBodyWithinLimit(request: Request) {
   return new TextDecoder().decode(body);
 }
 
-export async function receiveTelemetry(request: Request, signal: "metrics" | "logs") {
-  const contentType = request.headers.get("content-type")?.split(";")[0].trim();
-  if (contentType !== "application/json") {
-    return NextResponse.json({ error: "OTLP JSON content type is required." }, { status: 415 });
-  }
-
-  const declaredSizeHeader = request.headers.get("content-length");
-  const declaredSize = declaredSizeHeader === null ? 0 : Number(declaredSizeHeader);
-  if (!Number.isFinite(declaredSize) || declaredSize < 0 || declaredSize > MAX_BODY_BYTES) {
-    return NextResponse.json({ error: "Telemetry payload exceeds the size limit." }, { status: 413 });
-  }
-
+export async function authenticateDevice(request: Request) {
   const token = readBearerToken(request);
   if (!token) {
     return NextResponse.json({ error: "A valid device bearer token is required." }, { status: 401 });
@@ -351,6 +369,23 @@ export async function receiveTelemetry(request: Request, signal: "metrics" | "lo
   if (!device) {
     return NextResponse.json({ error: "Device token is invalid or revoked." }, { status: 401 });
   }
+  return device;
+}
+
+export async function receiveTelemetry(request: Request, signal: "metrics" | "logs") {
+  const contentType = request.headers.get("content-type")?.split(";")[0].trim();
+  if (contentType !== "application/json") {
+    return NextResponse.json({ error: "OTLP JSON content type is required." }, { status: 415 });
+  }
+
+  const declaredSizeHeader = request.headers.get("content-length");
+  const declaredSize = declaredSizeHeader === null ? 0 : Number(declaredSizeHeader);
+  if (!Number.isFinite(declaredSize) || declaredSize < 0 || declaredSize > MAX_BODY_BYTES) {
+    return NextResponse.json({ error: "Telemetry payload exceeds the size limit." }, { status: 413 });
+  }
+
+  const device = await authenticateDevice(request);
+  if (device instanceof NextResponse) return device;
 
   const rawBody = await readBodyWithinLimit(request);
   if (rawBody === null) {
@@ -403,8 +438,9 @@ export async function receiveTelemetry(request: Request, signal: "metrics" | "lo
 
       const promptRows: PromptEventRow[] = rows
         .filter((row): row is UsageRow & { prompt_text: string } => Boolean(row.prompt_text))
-        .map(({ event_key, session_id, model, project, prompt_text, occurred_at }) => ({
+        .map(({ event_key, prompt_id, session_id, model, project, prompt_text, occurred_at }) => ({
           event_key,
+          prompt_id: prompt_id ?? null,
           session_id,
           model,
           project,
@@ -414,7 +450,7 @@ export async function receiveTelemetry(request: Request, signal: "metrics" | "lo
       if (promptRows.length) {
         const promptColumns = [
           "event_key", "developer_id", "device_id", "session_id",
-          "model", "project", "prompt_text", "occurred_at",
+          "model", "project", "prompt_text", "occurred_at", "prompt_id",
         ];
         const promptValues = promptRows.flatMap((row) => [
           row.event_key,
@@ -425,6 +461,7 @@ export async function receiveTelemetry(request: Request, signal: "metrics" | "lo
           row.project,
           row.prompt_text,
           row.occurred_at,
+          row.prompt_id,
         ]);
         await execute(
           `INSERT INTO prompt_events (
@@ -432,6 +469,36 @@ export async function receiveTelemetry(request: Request, signal: "metrics" | "lo
            ) VALUES ${insertPlaceholders(promptRows.length, promptColumns.length)}
            ON DUPLICATE KEY UPDATE event_key = event_key`,
           promptValues,
+        );
+      }
+
+      const requestRows = rows.filter((row) => row.request);
+      if (requestRows.length) {
+        const requestColumns = [
+          "event_key", "developer_id", "device_id", "session_id", "prompt_id", "model",
+          "input_tokens", "output_tokens", "cache_read_tokens", "cache_creation_tokens",
+          "cost_usd", "occurred_at",
+        ];
+        const requestValues = requestRows.flatMap((row) => [
+          row.event_key,
+          device.developer_id,
+          device.id,
+          row.session_id,
+          row.request!.prompt_id,
+          row.model,
+          row.request!.input_tokens,
+          row.request!.output_tokens,
+          row.request!.cache_read_tokens,
+          row.request!.cache_creation_tokens,
+          row.request!.cost_usd,
+          row.occurred_at,
+        ]);
+        await execute(
+          `INSERT INTO request_events (
+             ${requestColumns.join(", ")}
+           ) VALUES ${insertPlaceholders(requestRows.length, requestColumns.length)}
+           ON DUPLICATE KEY UPDATE event_key = event_key`,
+          requestValues,
         );
       }
     }

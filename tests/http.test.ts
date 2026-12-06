@@ -52,3 +52,12 @@ test("rejects non-JSON and malformed bodies", async () => {
     error: "Request body must be valid JSON.",
   });
 });
+
+test("publicOrigin prefers forwarded host and falls back to the request URL", async () => {
+  const { publicOrigin } = await import("../lib/http");
+  const forwarded = new Request("http://localhost:3000/x", {
+    headers: { "x-forwarded-host": "a.ngrok-free.dev", "x-forwarded-proto": "https" },
+  });
+  assert.equal(publicOrigin(forwarded), "https://a.ngrok-free.dev");
+  assert.equal(publicOrigin(new Request("http://localhost:3000/x")), "http://localhost:3000");
+});

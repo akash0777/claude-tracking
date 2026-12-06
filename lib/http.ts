@@ -1,3 +1,11 @@
+// Behind a proxy/tunnel (ngrok, nginx) request.url holds the internal address, so prefer the forwarded host.
+export function publicOrigin(request: Request) {
+  const host = request.headers.get("x-forwarded-host")?.split(",")[0].trim();
+  const proto = request.headers.get("x-forwarded-proto")?.split(",")[0].trim();
+  if (host && (proto === "http" || proto === "https")) return `${proto}://${host}`;
+  return new URL(request.url).origin;
+}
+
 type JsonBodyResult =
   | { ok: true; value: unknown }
   | { ok: false; status: 400 | 413 | 415; error: string };

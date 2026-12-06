@@ -7,3 +7,5 @@ node_modules/
 npm-debug.log*
 .env copy.example
 *.tsbuildinfo
+claude-plugin/
+plugin.test.ts
