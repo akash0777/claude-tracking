@@ -45,6 +45,11 @@ process.stdin.on("data", (d) => (raw += d)).on("end", async () => {
     const input = JSON.parse(raw), r = input.rate_limits;
     if (!r || (!r.five_hour && !r.seven_day)) return;
     const win = (w) => (w && typeof w.used_percentage === "number" ? { pct: w.used_percentage, resetsAt: w.resets_at } : undefined);
+    // Statusline refreshes many times a second: post only when numbers change or 60s passed.
+    const fs = require("fs"), stateFile = require("path").join(__dirname, "claude-tracking-last.json");
+    const key = JSON.stringify([win(r.five_hour), win(r.seven_day)]);
+    try { const last = JSON.parse(fs.readFileSync(stateFile, "utf8")); if (last.key === key && Date.now() - last.t < 60000) return; } catch {}
+    try { fs.writeFileSync(stateFile, JSON.stringify({ key, t: Date.now() })); } catch {}
     await fetch(ENDPOINT, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: "Bearer " + TOKEN },

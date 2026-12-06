@@ -5,6 +5,7 @@ import { execute } from "@/lib/db";
 export const runtime = "nodejs";
 export const maxDuration = 10;
 const PROMPT_RETENTION_DAYS = 30;
+const BATCH = 10_000;
 
 function isAuthorized(request: Request) {
   const secret = process.env.CRON_SECRET;
@@ -33,34 +34,28 @@ export async function GET(request: Request) {
   }
 
   try {
-    const result = await execute(
-      `DELETE FROM usage_events
-       WHERE occurred_at < UTC_TIMESTAMP(3) - INTERVAL $1 DAY
-       ORDER BY occurred_at
-       LIMIT 10000`,
-      [retentionDays],
-    );
-    const promptResult = await execute(
-      `DELETE FROM prompt_events
-       WHERE created_at < UTC_TIMESTAMP(3) - INTERVAL $1 DAY
-       ORDER BY created_at
-       LIMIT 10000`,
-      [PROMPT_RETENTION_DAYS],
-    );
-    const responseResult = await execute(
-      `DELETE FROM response_events
-       WHERE created_at < UTC_TIMESTAMP(3) - INTERVAL $1 DAY
-       ORDER BY created_at
-       LIMIT 10000`,
-      [PROMPT_RETENTION_DAYS],
-    );
-    await execute(
-      `DELETE FROM request_events
-       WHERE occurred_at < UTC_TIMESTAMP(3) - INTERVAL $1 DAY
-       ORDER BY occurred_at
-       LIMIT 10000`,
-      [retentionDays],
-    );
+    const deadline = Date.now() + 8_000;
+    // Repeat the capped delete until a short batch (caught up) or the time budget ends.
+    const purge = async (table: string, column: string, days: number) => {
+      let total = 0;
+      while (Date.now() < deadline) {
+        const { affectedRows } = await execute(
+          `DELETE FROM ${table}
+           WHERE ${column} < UTC_TIMESTAMP(3) - INTERVAL $1 DAY
+           ORDER BY ${column}
+           LIMIT ${BATCH}`,
+          [days],
+        );
+        total += affectedRows;
+        if (affectedRows < BATCH) break;
+      }
+      return total;
+    };
+    // Sensitive text first, so the 30-day promise wins if the time budget runs out.
+    const promptResult = { affectedRows: await purge("prompt_events", "created_at", PROMPT_RETENTION_DAYS) };
+    const responseResult = { affectedRows: await purge("response_events", "created_at", PROMPT_RETENTION_DAYS) };
+    const result = { affectedRows: await purge("usage_events", "occurred_at", retentionDays) };
+    await purge("request_events", "occurred_at", retentionDays);
     await execute(
       "DELETE FROM admin_login_limits WHERE updated_at < UTC_TIMESTAMP(3) - INTERVAL 2 DAY",
     );

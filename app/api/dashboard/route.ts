@@ -36,7 +36,8 @@ export async function GET(request: Request) {
   const usageFilter = (alias: string) => [
     rangeFilter(alias),
     developerId ? `${alias}.developer_id = ${baseDeveloperPlaceholder}` : "",
-    model ? `${alias}.model = ${modelPlaceholder}` : "",
+    // Session/commit/PR/time/lines rows carry no model, so the model filter must not hide them.
+    model ? `(${alias}.model = ${modelPlaceholder} OR ${alias}.event_kind IN ('session','commit','pull_request','active_time','lines_of_code'))` : "",
     project ? `${alias}.project = ${projectPlaceholder}` : "",
     sessionId ? `${alias}.session_id = ${sessionPlaceholder}` : "",
   ].filter(Boolean).join(" AND ");

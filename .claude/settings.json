@@ -14,5 +14,8 @@
       "/opt/lampp/htdocs/claude-tracking-main",
       "/opt/lampp/htdocs/claude-tracking-main/migrations"
     ]
+  },
+  "enabledPlugins": {
+    "claude-tracking@claude-tracking": true
   }
 }
